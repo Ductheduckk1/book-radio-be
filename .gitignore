@@ -1,0 +1,52 @@
+# Common
+.env*
+!.env.example
+/media
+/uploads*
+/test
+/keys
+!/keys/index.ts
+
+# Docker
+/docker-data/*
+
+# compiled output
+/dist
+/node_modules
+/documentation/*
+!/documentation/index.ts
+yarn.lock
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+
+# OS
+**/.DS_Store
+
+# Tests
+/tests_local
+/coverage
+/.nyc_output
+
+# IDEs and editors
+/.idea
+.project
+.classpath
+.c9/
+*.launch
+.settings/
+*.sublime-workspace
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+/deploy
+/deploy/
+
+.pm2/

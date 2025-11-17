@@ -1,0 +1,80 @@
+stages:
+  - package
+  - deploy
+
+default:
+  image: node:18-alpine
+
+variables:
+  DEPLOY_ENV: dev
+  GITLAB_ENV: dev
+  IMAGE_NAME_TAG: ${REGISTRY_URL}/$REGISTRY_USERNAME/$CI_PROJECT_NAME:latest-dev
+
+# Rules set
+.run-on-default-branch: &run-on-default-branch # Run job on main branch
+  if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
+
+.run-on-prod: &run-on-prod
+  if: "$CI_COMMIT_REF_NAME == 'production' || $CI_COMMIT_REF_NAME == 'prd' || $CI_COMMIT_REF_NAME == 'prod'"
+
+workflow:
+  rules:
+    - <<: *run-on-prod
+      variables:
+        GITLAB_ENV: prd
+        DEPLOY_ENV: prd
+        IMAGE_NAME_TAG: $REGISTRY_URL/$REGISTRY_USERNAME/$CI_PROJECT_NAME:latest-prd
+    - when: always
+
+#stage build and push image
+pkg_docker:
+  stage: package
+  environment: $GITLAB_ENV
+  image: docker
+  services:
+    - docker:dind
+  variables:
+    DOCKER_TLS_CERTDIR: ""
+    DOCKER_BUILDKIT: 1
+  rules:
+    - <<: *run-on-default-branch
+  before_script:
+    - docker login $REGISTRY_URL -u $REGISTRY_USERNAME -p $REGISTRY_PASSWORD
+  script:
+    - docker build --build-arg BUILDKIT_INLINE_CACHE=1 --cache-from=$IMAGE_NAME_TAG --target $DEPLOY_ENV -t $IMAGE_NAME_TAG .
+    - docker push $IMAGE_NAME_TAG
+
+#stage deploy
+deploy_dev:
+  image: alpine:latest
+  environment: $GITLAB_ENV
+  stage: deploy
+  rules:
+    - <<: *run-on-default-branch
+  before_script:
+    - apk update && apk add openssh-client curl
+    - mkdir -p ~/.ssh
+    - echo "$ID_RSA" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+  
+  script:
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME@$SSH_HOST "docker login $REGISTRY_URL -u $REGISTRY_USERNAME -p $REGISTRY_PASSWORD"
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME@$SSH_HOST "docker pull $IMAGE_NAME_TAG"
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME@$SSH_HOST "cd $PROJECT_PATH && docker compose up -d && docker image prune -f"
+
+deploy_prod:
+  image: alpine:latest
+  environment: $GITLAB_ENV
+  stage: deploy
+  rules:
+    - <<: *run-on-prod
+  before_script:
+    - apk update && apk add openssh-client curl
+    - mkdir -p ~/.ssh
+    - echo "$ID_RSA_PROD" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+  
+  script:
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME_PROD@$SSH_HOST_PROD "docker login $REGISTRY_URL -u $REGISTRY_USERNAME -p $REGISTRY_PASSWORD"
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME_PROD@$SSH_HOST_PROD "docker pull $IMAGE_NAME_TAG"
+    - ssh -o StrictHostKeyChecking=no $SSH_USERNAME_PROD@$SSH_HOST_PROD "cd $PROJECT_PATH_PROD && docker compose up -d && docker image prune -f"
